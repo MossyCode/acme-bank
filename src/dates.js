@@ -51,6 +51,19 @@ export function formatLongDay(day) {
   return parseDay(day).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' });
 }
 
+// 'YYYY-MM-DD' plus n calendar months, keeping the day of the month (clamped to the month's last day).
+export function addMonths(day, n) {
+  const [y, m, d] = day.split('-').map(Number);
+  const last = new Date(y, m - 1 + n + 1, 0).getDate();
+  return localDay(new Date(y, m - 1 + n, Math.min(d, last)));
+}
+
+// The first 1st of a month strictly after `day`.
+export function nextFirstAfter(day) {
+  const [y, m] = day.split('-').map(Number);
+  return localDay(new Date(y, m, 1));
+}
+
 export function monthName(key) {
   const [y, m] = key.split('-').map(Number);
   return new Date(y, m - 1, 1).toLocaleDateString('en-US', { month: 'long' });

@@ -1,6 +1,6 @@
 // Read-only views over the ledger: spending, history, search.
-import { addDays, monthKey } from './dates.js';
-import { accountById } from './ledger.js';
+import { addDays, monthKey, addMonths, nextFirstAfter } from './dates.js';
+import { accountById, loanById, loanBalance, loanInterestCents, monthlyPayment } from './ledger.js';
 
 export const CATEGORIES = [
   'Groceries', 'Dining', 'Housing', 'Utilities', 'Transport', 'Shopping', 'Subscriptions',
@@ -79,6 +79,98 @@ export function activity(state, accountId) {
     bal -= t.amountCents;
     return row;
   });
+}
+
+// ---------- Home loans ----------
+
+function loanPaymentCents(loan) {
+  return loan.monthlyPaymentCents || monthlyPayment(loan.originalPrincipalCents, loan.annualRatePct, loan.termMonths);
+}
+
+// Monthly rows from a balance: interest by the shared rule, the rest to principal. The last allowed row
+// (or the row that would take the balance below 0) pays off whatever is left. Never more than maxRows rows.
+function projectLoan(balanceCents, ratePct, paymentCents, startDay, extraCents, maxRows) {
+  const rows = [];
+  let bal = balanceCents;
+  for (let n = 1; n <= maxRows && bal > 0; n++) {
+    const interestCents = loanInterestCents(bal, ratePct);
+    let principalCents = paymentCents + extraCents - interestCents;
+    if (n === maxRows || principalCents >= bal) principalCents = bal;
+    bal -= principalCents;
+    rows.push({ n, day: addMonths(startDay, n - 1), paymentCents: interestCents + principalCents, interestCents, principalCents, balanceCents: bal });
+  }
+  return rows;
+}
+
+// The full schedule from the first payment: { n, day, paymentCents, interestCents, principalCents, balanceCents }.
+export function amortizationSchedule(loan, { extraMonthlyCents = 0 } = {}) {
+  return projectLoan(loan.originalPrincipalCents, loan.annualRatePct, loanPaymentCents(loan), loan.firstPaymentDay,
+    Math.max(0, Math.round(extraMonthlyCents || 0)), loan.termMonths);
+}
+
+// Calendar-year totals of the schedule (the chart's data): { year, interestCents, principalCents, balanceCents }.
+export function amortizationByYear(loan) {
+  const years = [];
+  for (const row of amortizationSchedule(loan)) {
+    const year = Number(row.day.slice(0, 4));
+    let y = years.at(-1);
+    if (!y || y.year !== year) { y = { year, interestCents: 0, principalCents: 0, balanceCents: 0 }; years.push(y); }
+    y.interestCents += row.interestCents;
+    y.principalCents += row.principalCents;
+    y.balanceCents = row.balanceCents;
+  }
+  return years;
+}
+
+// The first year in which more of the payments go to principal than to interest, or null.
+export function loanCrossoverYear(years) {
+  return years.find(y => y.principalCents > y.interestCents)?.year ?? null;
+}
+
+function loanProjection(state, loan, today, extraCents) {
+  const payments = loan.payments || [];
+  const next = nextFirstAfter(today) > loan.firstPaymentDay ? nextFirstAfter(today) : loan.firstPaymentDay;
+  const left = Math.max(1, loan.termMonths - payments.length);
+  return { next, rows: projectLoan(loanBalance(state, loan.id), loan.annualRatePct, loanPaymentCents(loan), next, extraCents, left) };
+}
+
+// Where the loan stands today and where it is heading at the regular payment.
+export function loanSummary(state, loanId, today) {
+  const loan = loanById(state, loanId);
+  if (!loan) return null;
+  const payments = loan.payments || [];
+  const principalPaidCents = payments.reduce((s, p) => s + p.principalCents, 0);
+  const interestPaidCents = payments.reduce((s, p) => s + p.interestCents, 0);
+  const { next, rows } = loanProjection(state, loan, today, 0);
+  const interestLeftCents = rows.reduce((s, r) => s + r.interestCents, 0);
+  const done = payments.at(-1)?.day || loan.firstPaymentDay;
+  return {
+    balanceCents: loan.originalPrincipalCents - principalPaidCents,
+    originalPrincipalCents: loan.originalPrincipalCents,
+    principalPaidCents, interestPaidCents,
+    paymentsMade: payments.length,
+    paymentsLeft: rows.length,
+    nextPaymentDay: rows.length ? next : done,
+    nextPaymentCents: rows[0]?.paymentCents ?? 0,
+    payoffDay: rows.at(-1)?.day ?? done,
+    interestLeftCents,
+    totalInterestCents: interestPaidCents + interestLeftCents,
+  };
+}
+
+// What paying `extraMonthlyCents` more every month from the next payment on saves.
+export function extraPaymentSavings(state, loanId, extraMonthlyCents, today) {
+  const loan = loanById(state, loanId);
+  if (!loan) return null;
+  const extra = Number.isSafeInteger(extraMonthlyCents) && extraMonthlyCents > 0 ? extraMonthlyCents : 0;
+  const base = loanProjection(state, loan, today, 0).rows;
+  const faster = loanProjection(state, loan, today, extra).rows;
+  const interest = rows => rows.reduce((s, r) => s + r.interestCents, 0);
+  return {
+    monthsSaved: base.length - faster.length,
+    interestSavedCents: interest(base) - interest(faster),
+    payoffDay: faster.at(-1)?.day ?? base.at(-1)?.day ?? loan.firstPaymentDay,
+  };
 }
 
 // filters: { query, category, from, to }. query matches description, memo, category or an amount like "12.50".

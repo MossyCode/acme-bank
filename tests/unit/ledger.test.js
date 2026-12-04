@@ -76,7 +76,7 @@ test('a payment dated later is scheduled, then posts when due', () => {
 
 test('a scheduled payment that would overdraw is held back and marked', () => {
   let s = fresh();
-  s = payBill(s, { fromId: 'chk', payeeId: 'p1', amountCents: 600000, day: addDays(today, 2) }, today).state;
+  s = payBill(s, { fromId: 'chk', payeeId: 'p3', amountCents: 600000, day: addDays(today, 2) }, today).state;
   s = payBill(s, { fromId: 'chk', payeeId: 'p2', amountCents: 50000, day: addDays(today, 2) }, today).state;
   const after = runScheduled(s, addDays(today, 2));
   assert.equal(balance(after, 'chk'), 624031 - 600000);

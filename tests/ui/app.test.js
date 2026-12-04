@@ -113,6 +113,26 @@ test('works at phone width with no sideways scroll', async () => {
   await page.close();
 });
 
+test('home loans: pay the mortgage with review and confirmation; the what-if updates as you type', async () => {
+  const { page, errors } = await open('#loans');
+  await page.waitForSelector('#loan-fig svg [data-series=principal]');
+  const before = money(await page.textContent('[data-testid=loan-balance]'));
+  const first = await page.textContent('[data-testid=loan-whatif]');
+  await page.fill('#l-extra', '1000');
+  const after = await page.textContent('[data-testid=loan-whatif]');
+  assert.notEqual(after, first);
+  assert.match(after, /save \$[\d,]+\.\d\d/);
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'l-extra', 'the box keeps focus');
+  await page.fill('#lp-amount', '3,500.00');
+  await page.click('form[data-form=loan-pay] button[type=submit]');
+  assert.match(await page.textContent('.review'), /Extra to principal/);
+  await page.click('[data-action=loan-pay-confirm]');
+  assert.match(await page.textContent('[data-testid=done]'), /AB\d{6}/);
+  assert.ok(money(await page.textContent('[data-testid=loan-balance]')) < before);
+  assert.deepEqual(errors, []);
+  await page.close();
+});
+
 test('the single-file preview runs on its own', async () => {
   const file = await build();
   const page = await browser.newPage();

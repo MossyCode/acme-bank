@@ -1,8 +1,31 @@
 // Realistic sample customer, built relative to today so the app always looks current.
 // Every name here is made up.
-import { addDays, parseDay, localDay } from './dates.js';
+import { addDays, addMonths, parseDay, localDay } from './dates.js';
+import { monthlyPayment, loanInterestCents } from './ledger.js';
 
 const HISTORY_DAYS = 120;
+
+// Jordan's home: a 30-year fixed mortgage from mid-2023 (fixed dates, so it doesn't drift between visits).
+// One payment on every 1st from the first payment day through today, split by the shared interest rule,
+// so the balance always matches the amortization schedule to the cent.
+function sampleMortgage(today) {
+  const loan = {
+    id: 'm1', type: 'mortgage', name: 'Home Mortgage', last4: '6604',
+    originalPrincipalCents: 52000000, annualRatePct: 6.375, termMonths: 360, firstPaymentDay: '2023-07-01',
+  };
+  loan.monthlyPaymentCents = monthlyPayment(loan.originalPrincipalCents, loan.annualRatePct, loan.termMonths);
+  const payments = [];
+  let bal = loan.originalPrincipalCents;
+  for (let k = 0; k < loan.termMonths; k++) {
+    const day = addMonths(loan.firstPaymentDay, k);
+    if (day > today) break;
+    const interestCents = loanInterestCents(bal, loan.annualRatePct);
+    const principalCents = loan.monthlyPaymentCents - interestCents;
+    bal -= principalCents;
+    payments.push({ day, amountCents: loan.monthlyPaymentCents, interestCents, principalCents, confirmation: 'AB' + String(660000 + k).slice(-6) });
+  }
+  return { ...loan, payments };
+}
 
 function rng(seed) {
   let s = seed;
@@ -24,6 +47,7 @@ export function makeSample(today) {
     add(toId, day, inText, category, cents, { kind: 'transfer', confirmation });
   };
 
+  const mortgage = sampleMortgage(today);
   const start = addDays(today, -HISTORY_DAYS);
   // Paydays: every other Friday, anchored to a fixed Friday so they don't move between visits.
   const anchor = '2026-01-02';
@@ -38,7 +62,10 @@ export function makeSample(today) {
       add('chk', day, 'Halverson Design Co. payroll', 'Income', 341218, { kind: 'deposit' });
       pair('chk', 'sav', day, 50000, 'Transfer to High-Yield Savings ••7730', 'Transfer from Everyday Checking ••4821');
     }
-    if (dom === 1) add('chk', day, 'Ridgeway Apartments', 'Housing', -235000, { kind: 'bill', confirmation: 'AB' + String(310000 + i) });
+    if (dom === 1) {
+      const p = mortgage.payments.find(x => x.day === day);
+      if (p) add('chk', day, `${mortgage.name} ••${mortgage.last4}`, 'Housing', -p.amountCents, { kind: 'loan', loanId: mortgage.id, confirmation: p.confirmation });
+    }
     if (dom === 8) add('chk', day, 'Lumen Fiber Internet', 'Utilities', -6500, { kind: 'bill' });
     if (dom === 12) add('chk', day, 'City Power & Light', 'Utilities', -between(8400, 13200), { kind: 'bill' });
     if (dom === 20) add('chk', day, 'Bay Water District', 'Utilities', -between(3900, 5600), { kind: 'bill' });
@@ -77,7 +104,6 @@ export function makeSample(today) {
   });
 
   const payees = [
-    { id: 'p1', name: 'Ridgeway Apartments', category: 'Housing', last4: '1204' },
     { id: 'p2', name: 'City Power & Light', category: 'Utilities', last4: '5518' },
     { id: 'p3', name: 'Bay Water District', category: 'Utilities', last4: '0067' },
     { id: 'p4', name: 'Lumen Fiber Internet', category: 'Utilities', last4: '8830' },
@@ -86,13 +112,13 @@ export function makeSample(today) {
 
   const next1st = (() => { const d = parseDay(today); return localDay(new Date(d.getFullYear(), d.getMonth() + 1, 1)); })();
   const scheduled = [
-    { id: 's1', kind: 'bill', fromId: 'chk', payeeId: 'p1', amountCents: 235000, day: next1st, memo: 'Rent', confirmation: 'AB604117' },
+    { id: 's1', kind: 'loan', loanId: mortgage.id, fromId: 'chk', amountCents: mortgage.monthlyPaymentCents, day: next1st, memo: 'Mortgage', confirmation: 'AB604117' },
     { id: 's2', kind: 'transfer', fromId: 'chk', toId: 'sav', amountCents: 25000, day: addDays(today, 3), memo: 'Holiday fund', confirmation: 'AB604254' },
   ];
 
   return {
     version: 1,
     customer: { first: 'Jordan', last: 'Rivera', since: 2019 },
-    accounts, payees, scheduled, transactions: tx, seq: 2000,
+    accounts, payees, scheduled, transactions: tx, loans: [mortgage], applications: [], seq: 2000,
   };
 }

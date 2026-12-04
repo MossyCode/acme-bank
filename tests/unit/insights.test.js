@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeSample } from '../../src/sample.js';
+import { formatMoney } from '../../src/money.js';
 import { totalCash, balance } from '../../src/ledger.js';
 import { spendingByCategory, monthSummary, cashHistory, cashPointAt, activity, filterRows } from '../../src/insights.js';
 
@@ -43,8 +44,8 @@ test('search matches words, categories and exact amounts', () => {
   const rows = activity(s);
   assert.ok(filterRows(rows, { query: 'coffee' }).every(r => /coffee/i.test(r.description)));
   assert.ok(filterRows(rows, { category: 'Utilities' }).length >= 6);
-  const rent = filterRows(rows, { query: '2,350' });
-  assert.ok(rent.length >= 3 && rent.every(r => r.description === 'Ridgeway Apartments'));
+  const mortgage = filterRows(rows, { query: formatMoney(s.loans[0].monthlyPaymentCents).slice(1) });
+  assert.ok(mortgage.length >= 3 && mortgage.every(r => r.description.startsWith('Home Mortgage')));
   assert.ok(filterRows(rows, { from: '2026-11-01', to: '2026-11-30' }).every(r => r.day.startsWith('2026-11')));
 });
 

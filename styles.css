@@ -10,7 +10,7 @@
   --rule:light-dark(#e3e8e5,#1f2a25);--panel:light-dark(#f6f8f7,#111814);--hover:light-dark(#eef3f0,#16201b);
   --mint:light-dark(#b8f5d0,#123a2a);--mint-ink:light-dark(#0b3d29,#b8f5d0);--mass:light-dark(#0e1512,#b8f5d0);
   --green:light-dark(#0a6b47,#5fd69a);--red:light-dark(#b42318,#ff8a7a);--amber:light-dark(#8a5a00,#f2c46d);
-  --focus:light-dark(#0a6b47,#7be3ad);--rail:light-dark(#0e1512,#070a09);--rail-ink:#e8f1ec;
+  --focus:light-dark(#0a6b47,#7be3ad);--loan-int:light-dark(#d9480f,#ff9f6b);--loan-prin:light-dark(#0a6b47,#5fd69a);--rail:light-dark(#0e1512,#070a09);--rail-ink:#e8f1ec;
   --display:'Space Grotesk',ui-sans-serif,system-ui,sans-serif;--text:'Inter',ui-sans-serif,system-ui,-apple-system,'Segoe UI',sans-serif}
 :root[data-theme=light]{color-scheme:light}
 :root[data-theme=dark]{color-scheme:dark}
@@ -55,15 +55,15 @@ h2{font:700 18px/1.2 var(--display);letter-spacing:-.01em;margin:0}
 .cash-tip[hidden]{display:none}
 .cash-tip b{font-weight:600;font-variant-numeric:tabular-nums}
 .accts{display:flex;flex-direction:column}
-.acct{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:12px;align-items:center;padding:14px 18px;text-decoration:none;border-top:1px solid var(--rule)}
-.acct:first-of-type{border-top:0}
-.acct:hover{background:var(--hover)}
-.acct .ic{width:40px;height:40px;border-radius:10px;background:var(--panel);display:grid;place-items:center}
-.acct .ic svg{width:20px;height:20px}
-.acct b{display:block;font-weight:600}
-.acct small{color:var(--muted);font-size:13px;display:block}
-.acct .amt{text-align:right;font:700 18px/1.2 var(--display);letter-spacing:-.01em}
-.acct .amt small{display:block;font:400 12px var(--text);letter-spacing:0}
+.acct,.loan-row{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:12px;align-items:center;padding:14px 18px;text-decoration:none;border-top:1px solid var(--rule)}
+.acct:first-of-type,.loan-row:first-of-type{border-top:0}
+.acct:hover,.loan-row:hover{background:var(--hover)}
+:is(.acct,.loan-row) .ic{width:40px;height:40px;border-radius:10px;background:var(--panel);display:grid;place-items:center}
+:is(.acct,.loan-row) .ic svg{width:20px;height:20px}
+:is(.acct,.loan-row) b{display:block;font-weight:600}
+:is(.acct,.loan-row) small{color:var(--muted);font-size:13px;display:block}
+:is(.acct,.loan-row) .amt{text-align:right;font:700 18px/1.2 var(--display);letter-spacing:-.01em}
+:is(.acct,.loan-row) .amt small{display:block;font:400 12px var(--text);letter-spacing:0}
 .meter{height:6px;border-radius:3px;background:var(--rule);margin-top:6px;overflow:hidden}
 .meter i{display:block;height:100%;background:var(--ink)}
 .rows{list-style:none;margin:0;padding:0 0 6px}
@@ -140,7 +140,36 @@ main:focus{outline:none}
 .foot{color:var(--muted);font-size:13px;display:flex;gap:4px 10px;flex-wrap:wrap;align-items:baseline;padding:0 max(4vw,16px,env(safe-area-inset-right,0px)) 28px max(4vw,16px,env(safe-area-inset-left,0px));max-width:1320px}
 .tabbar{display:none}
 .mobile-top{display:none}
-@media (max-width:1100px){.grid{grid-template-columns:minmax(0,1fr)}.side-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}}
+.fig.loan-fig{margin:0;min-height:260px;color:var(--ink);overflow:hidden}
+.loan-fig text{fill:var(--ink)}
+.loan-tip{white-space:normal;max-width:calc(100% - 8px)}
+.legend{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+.sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-left:6px}
+.sw.int{background:var(--loan-int)}.sw.prin{background:var(--loan-prin)}
+.sched-table{padding:6px 18px 16px}
+.sched-table summary{cursor:pointer;font-weight:600;color:var(--green);padding:6px 0}
+.tbl-wrap{max-height:320px;overflow:auto}
+.sched-table table{width:100%;border-collapse:collapse;font-size:14px}
+.sched-table th,.sched-table td{text-align:right;padding:6px 8px;border-top:1px solid var(--rule)}
+.sched-table th:first-child{text-align:left}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.facts.sum{grid-template-columns:minmax(0,1fr);gap:6px}
+.facts.sum div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 12px}
+.facts.sum small{font-size:13px}
+.facts.sum b{white-space:nowrap}
+.facts.loan-facts{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.loan-facts div:last-child{grid-column:1/-1}
+.loan-meter{margin:0 18px 12px;height:8px}
+.loan-meter i{background:var(--green)}
+.whatif{margin:0;line-height:1.5}
+.decision{display:grid;gap:12px}
+.decision h3{margin:0;font:700 22px/1.2 var(--display)}
+.decision.yes h3{color:var(--green)}.decision.no h3{color:var(--red)}
+.decision p{margin:0}
+.row.static{cursor:default}
+.tab-btn{padding:7px 14px;border-radius:999px;border:1px solid var(--rule);background:none;font-weight:500;font-size:14px;cursor:pointer;color:inherit}
+.tab-btn[aria-current=page]{background:var(--ink);color:var(--bg)}
+@media (max-width:1100px){.grid{grid-template-columns:minmax(0,1fr)}.ov-main,.ov-side{display:contents}.ov-hero{order:1}.ov-accts{order:2}.ov-recent{order:3}.ov-more{order:4}.side-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}}
 @media (max-width:860px){
   .app{grid-template-columns:minmax(0,1fr)}
   .rail{display:none}
@@ -148,7 +177,7 @@ main:focus{outline:none}
   .mobile-top .brand{padding:0;color:var(--ink)}
   main{padding-top:20px;padding-bottom:28px}
   .foot{padding-bottom:calc(96px + env(safe-area-inset-bottom,0px))}
-  .tabbar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--rule);padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));z-index:4}
+  .tabbar{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--rule);padding:6px 8px calc(6px + env(safe-area-inset-bottom,0px));z-index:4}
   .tabbar a{display:grid;justify-items:center;gap:2px;padding:6px 0;font-size:11px;font-weight:600;text-decoration:none;color:var(--muted);border-radius:10px}
   .tabbar a svg{width:22px;height:22px}
   .tabbar a[aria-current=page]{color:var(--ink);background:var(--mint)}
@@ -163,7 +192,7 @@ main:focus{outline:none}
   .row .day{font-size:11px}
   .detail{padding:4px 14px 14px 14px}
   .panel>header{padding:14px 14px 8px}
-  .acct{padding:12px 14px}
+  .acct,.loan-row{padding:12px 14px}
   .rows .bal{display:none}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}

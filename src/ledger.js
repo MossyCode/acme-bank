@@ -1,7 +1,7 @@
 // The bank's rules. Every function here is pure: it takes a state and returns a new one.
 // Amounts are signed cents from the customer's side: money in is positive, money out negative.
 // A credit card's balance is negative when the customer owes money on it.
-import { addDays, daysBetween, isValidDay } from './dates.js';
+import { addDays, daysBetween, isValidDay, nextFirstAfter } from './dates.js';
 import { formatMoney } from './money.js';
 
 export const MAX_SCHEDULE_DAYS = 365;
@@ -165,10 +165,12 @@ export function runScheduled(state, today) {
     if (item.day > today) { next.scheduled.push(item); continue; }
     const seq = (next.seq || 1000) + 1;
     const req = { ...item, day: today };
-    const errors = item.kind === 'transfer' ? validateTransfer(next, req, today) : validatePayment(next, req, today);
+    const check = { transfer: validateTransfer, loan: validateLoanPayment }[item.kind] || validatePayment;
+    const errors = check(next, req, today);
     if (Object.keys(errors).length) { next.scheduled.push({ ...item, failed: Object.values(errors)[0] }); continue; }
     next = { ...next, seq };
-    next = item.kind === 'transfer' ? postTransfer(next, req, item.confirmation, seq) : postPayment(next, req, item.confirmation, seq);
+    const post = { transfer: postTransfer, loan: postLoanPayment }[item.kind] || postPayment;
+    next = post(next, req, item.confirmation, seq);
   }
   return next;
 }
@@ -195,4 +197,162 @@ export function addPayee(state, p) {
   const ref = String(p.accountRef).replace(/[\s-]/g, '');
   const payee = { id: `p${seq}`, name: p.name.trim(), category: p.category, last4: ref.slice(-4) };
   return { ok: true, state: { ...state, seq, payees: [...state.payees, payee] }, payee };
+}
+
+// ---------- Home loans (mortgages) ----------
+// Loans live in state.loans, apart from state.accounts, so they are never cash and Move money can't reach them.
+
+// Fixed annual rates (percent) by term in years. Shorter terms are cheaper.
+export const HOME_LOAN_RATES = { 15: 5.5, 20: 5.875, 30: 6.25 };
+export const MAX_DTI_PCT = 43; // U.S. qualified-mortgage limit
+export const MIN_DOWN_PCT = 3;
+const LOAN_TERMS = [15, 20, 30];
+
+// Standard amortizing principal-and-interest payment, rounded to the cent.
+export function monthlyPayment(principalCents, annualRatePct, termMonths) {
+  if (!annualRatePct) return Math.round(principalCents / termMonths);
+  const r = annualRatePct / 1200;
+  return Math.round(principalCents * r / (1 - Math.pow(1 + r, -termMonths)));
+}
+
+// The one interest rule for a month, used by payments, schedules and the sample alike.
+export function loanInterestCents(balanceCents, annualRatePct) {
+  return Math.round(balanceCents * annualRatePct / 1200);
+}
+
+export function loanById(state, id) {
+  return (state.loans || []).find(l => l.id === id) || null;
+}
+
+// Original principal less the principal in every payment made.
+export function loanBalance(state, id) {
+  const loan = loanById(state, id);
+  if (!loan) return 0;
+  return loan.originalPrincipalCents - (loan.payments || []).reduce((s, p) => s + p.principalCents, 0);
+}
+
+// What closes the loan this month: the balance plus this month's interest.
+export function loanPayoffCents(state, id) {
+  const loan = loanById(state, id);
+  if (!loan) return 0;
+  const bal = loanBalance(state, id);
+  return bal + loanInterestCents(bal, loan.annualRatePct);
+}
+
+// app: { propertyValueCents, downPaymentCents, termYears, annualIncomeCents, monthlyDebtsCents }
+export function validateLoanApplication(state, app, today) {
+  const errors = {};
+  const value = app.propertyValueCents, down = app.downPaymentCents;
+  const okValue = Number.isSafeInteger(value) && value > 0;
+  if (!okValue) errors.propertyValueCents = "Enter the home's price, more than $0.00.";
+  if (!Number.isSafeInteger(down) || down < 0) errors.downPaymentCents = 'Enter your down payment.';
+  else if (okValue && down * 100 < value * MIN_DOWN_PCT) errors.downPaymentCents = `The down payment must be at least ${MIN_DOWN_PCT}% of the price (${formatMoney(Math.ceil(value * MIN_DOWN_PCT / 100))}).`;
+  else if (okValue && down >= value) errors.downPaymentCents = 'The down payment must be less than the price.';
+  if (!LOAN_TERMS.includes(app.termYears)) errors.termYears = 'Choose a 15, 20 or 30 year term.';
+  if (!Number.isSafeInteger(app.annualIncomeCents) || app.annualIncomeCents <= 0) errors.annualIncomeCents = 'Enter your yearly income before tax, more than $0.00.';
+  if (!Number.isSafeInteger(app.monthlyDebtsCents) || app.monthlyDebtsCents < 0) errors.monthlyDebtsCents = 'Enter your monthly debt payments, or 0.';
+  return errors;
+}
+
+// Validates, prices and decides an application, and saves it in state.applications.
+export function applyForLoan(state, app, today) {
+  const errors = validateLoanApplication(state, app, today);
+  if (Object.keys(errors).length) return { ok: false, errors };
+  const { seq, confirmation } = nextSeq(state);
+  const loanAmountCents = app.propertyValueCents - app.downPaymentCents;
+  const annualRatePct = HOME_LOAN_RATES[app.termYears];
+  const termMonths = app.termYears * 12;
+  const monthlyPaymentCents = monthlyPayment(loanAmountCents, annualRatePct, termMonths);
+  const owed = monthlyPaymentCents + app.monthlyDebtsCents;
+  const ltvPct = Math.round(loanAmountCents * 10000 / app.propertyValueCents) / 100;
+  const dtiPct = Math.round(owed * 120000 / app.annualIncomeCents) / 100;
+  // Whole-cent comparison of owed / (income / 12) <= 43%.
+  const approved = owed * 1200 <= MAX_DTI_PCT * app.annualIncomeCents;
+  const application = {
+    id: `a${seq}`, day: today, confirmation,
+    propertyValueCents: app.propertyValueCents, downPaymentCents: app.downPaymentCents, termYears: app.termYears,
+    annualIncomeCents: app.annualIncomeCents, monthlyDebtsCents: app.monthlyDebtsCents,
+    loanAmountCents, annualRatePct, termMonths, monthlyPaymentCents, ltvPct, dtiPct,
+    status: approved ? 'approved' : 'declined',
+    ...(approved ? {} : { reason: `Your debt-to-income ratio would be ${dtiPct.toFixed(1)}%. We can lend when it is ${MAX_DTI_PCT}% or less.` }),
+  };
+  return { ok: true, state: { ...state, seq, applications: [...(state.applications || []), application] }, application };
+}
+
+// The first payment is due on the first 1st at least 30 days away (30 to 61 days out).
+export function firstLoanPaymentDay(today) {
+  const d = addDays(today, 30);
+  return d.endsWith('-01') ? d : nextFirstAfter(d);
+}
+
+// Turns an approved application into a loan, once.
+export function acceptLoanOffer(state, applicationId, today) {
+  const apps = state.applications || [];
+  const app = apps.find(a => a.id === applicationId);
+  if (!app) return { ok: false, errors: { application: 'That application was not found.' } };
+  if (app.status !== 'approved') {
+    return { ok: false, errors: { application: app.status === 'funded' ? 'This offer has already been accepted.' : 'Only an approved offer can be accepted.' } };
+  }
+  const seq = (state.seq || 1000) + 1;
+  const loan = {
+    id: `m${seq}`, type: 'mortgage', name: `${app.termYears}-year fixed mortgage`,
+    last4: String(seq * 7919 % 10000).padStart(4, '0'),
+    originalPrincipalCents: app.loanAmountCents, annualRatePct: app.annualRatePct, termMonths: app.termMonths,
+    monthlyPaymentCents: app.monthlyPaymentCents, firstPaymentDay: firstLoanPaymentDay(today), fundedDay: today,
+    applicationId: app.id, payments: [],
+  };
+  const applications = apps.map(a => (a.id === app.id ? { ...a, status: 'funded', loanId: loan.id } : a));
+  return { ok: true, state: { ...state, seq, applications, loans: [...(state.loans || []), loan] }, loan, confirmation: app.confirmation };
+}
+
+// req: { loanId, fromId, amountCents, day, memo }. Not a transfer: the daily transfer limit does not apply.
+export function validateLoanPayment(state, req, today) {
+  const errors = {};
+  const loan = loanById(state, req.loanId);
+  const from = accountById(state, req.fromId);
+  if (!loan) errors.loanId = 'Choose a loan to pay.';
+  if (!from) errors.fromId = 'Choose an account to pay from.';
+  else if (from.kind !== 'checking') errors.fromId = 'Pay your mortgage from a checking account.';
+  if (!Number.isSafeInteger(req.amountCents) || req.amountCents <= 0) errors.amountCents = 'Enter an amount greater than $0.00.';
+  else if (loan) {
+    const payoff = loanPayoffCents(state, loan.id);
+    const min = Math.min(loan.monthlyPaymentCents, payoff);
+    if (loanBalance(state, loan.id) <= 0) errors.amountCents = 'This loan is paid off.';
+    else if (req.amountCents < min) errors.amountCents = `Pay at least the monthly payment of ${formatMoney(min)}.`;
+    else if (req.amountCents > payoff) errors.amountCents = `That is more than the ${formatMoney(payoff)} payoff amount.`;
+  }
+  checkWhen(req.day, today, errors);
+  if (!errors.fromId && !errors.amountCents && !errors.day && req.day === today && req.amountCents > available(state, from.id)) {
+    errors.amountCents = 'That is more than the available balance.';
+  }
+  return errors;
+}
+
+// Interest for the month first, by the shared rule; the rest (including any extra) is principal.
+function postLoanPayment(state, req, confirmation, seq) {
+  const loan = loanById(state, req.loanId);
+  const interestCents = loanInterestCents(loanBalance(state, loan.id), loan.annualRatePct);
+  const principalCents = req.amountCents - interestCents;
+  const t = {
+    id: `t${seq}m`, accountId: req.fromId, day: req.day, status: 'posted', kind: 'loan', category: 'Housing',
+    description: `${loan.name} ••${loan.last4}`, memo: (req.memo || '').trim(), amountCents: -req.amountCents,
+    loanId: loan.id, confirmation,
+  };
+  const payment = { day: req.day, amountCents: req.amountCents, interestCents, principalCents, confirmation };
+  const loans = state.loans.map(l => (l.id === loan.id ? { ...l, payments: [...(l.payments || []), payment] } : l));
+  return { ...state, loans, transactions: [...state.transactions, t] };
+}
+
+// Today's payment posts now; a later one is scheduled (kind 'loan') and posts through runScheduled.
+export function payLoan(state, req, today) {
+  const errors = validateLoanPayment(state, req, today);
+  if (Object.keys(errors).length) return { ok: false, errors };
+  const { seq, confirmation } = nextSeq(state);
+  const next = { ...state, seq };
+  if (req.day === today) return { ok: true, state: postLoanPayment(next, req, confirmation, seq), confirmation, scheduled: false };
+  const item = {
+    id: `s${seq}`, kind: 'loan', loanId: req.loanId, fromId: req.fromId, amountCents: req.amountCents, day: req.day,
+    memo: (req.memo || '').trim(), confirmation,
+  };
+  return { ok: true, state: { ...next, scheduled: [...next.scheduled, item] }, confirmation, scheduled: true };
 }
