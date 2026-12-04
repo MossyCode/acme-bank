@@ -130,6 +130,15 @@ export function start(root = document) {
     }
   });
 
+  root.addEventListener('change', ev => {
+    if (ev.target.id !== 't-from') return;
+    const form = ev.target.closest('form[data-form="transfer"]');
+    if (!form) return;
+    const d = formData(form);
+    Object.assign(ui.transfer, { fromId: d.fromId, toId: d.toId, amount: d.amount, day: d.day, memo: d.memo });
+    render();
+  });
+
   root.addEventListener('input', ev => {
     const form = ev.target.closest('form[data-form="filters"]');
     if (!form) return;

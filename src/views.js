@@ -3,6 +3,7 @@ import { formatMoney } from './money.js';
 import { formatDay, formatLongDay, monthKey, monthName, addDays } from './dates.js';
 import {
   accountById, payeeById, balance, available, totalCash, totalOwed, upcoming, MAX_SCHEDULE_DAYS,
+  transferLimitLeft, DAILY_TRANSFER_LIMIT_CENTS,
 } from './ledger.js';
 import { spendingByCategory, monthSummary, activity, filterRows, CATEGORIES } from './insights.js';
 import { ICONS, accountIcon } from './icons.js';
@@ -209,6 +210,7 @@ export function viewTransfer(state, ui, today) {
   } else {
     body = `<form class="form" data-form="transfer" novalidate>
       ${field('t-from', 'From', `<select id="t-from" name="fromId">${acctOptions(state, fromList, f.fromId, 'Choose an account')}</select>`, e.fromId)}
+      ${accountById(state, f.fromId) ? `<p class="sub" data-testid="daily-limit-left">${formatMoney(transferLimitLeft(state, f.fromId, today))} of your ${formatMoney(DAILY_TRANSFER_LIMIT_CENTS)} daily transfer limit left today</p>` : ''}
       ${field('t-to', 'To', `<select id="t-to" name="toId">${acctOptions(state, state.accounts, f.toId, 'Choose an account')}</select>`, e.toId)}
       <div class="two">${field('t-amount', 'Amount', amountInput('t-amount', f.amount, e.amountCents), e.amountCents)}
         ${field('t-day', 'Date', dateInput('t-day', f.day || today, today), e.day, 'Today, or schedule up to a year ahead')}</div>

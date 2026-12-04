@@ -2,8 +2,21 @@
 // Amounts are signed cents from the customer's side: money in is positive, money out negative.
 // A credit card's balance is negative when the customer owes money on it.
 import { addDays, daysBetween, isValidDay } from './dates.js';
+import { formatMoney } from './money.js';
 
 export const MAX_SCHEDULE_DAYS = 365;
+export const DAILY_TRANSFER_LIMIT_CENTS = 500000;
+
+// Cents still allowed out of an account by transfers on a day: the limit, less posted
+// outgoing transfers that day, less transfers scheduled from it for that day. Never below 0.
+export function transferLimitLeft(state, accountId, day) {
+  const posted = state.transactions.reduce((sum, t) => (
+    t.accountId === accountId && t.day === day && t.kind === 'transfer' && t.status === 'posted' && t.amountCents < 0
+      ? sum - t.amountCents : sum), 0);
+  const scheduled = state.scheduled.reduce((sum, s) => (
+    s.kind === 'transfer' && s.fromId === accountId && s.day === day ? sum + s.amountCents : sum), 0);
+  return Math.max(0, DAILY_TRANSFER_LIMIT_CENTS - posted - scheduled);
+}
 
 export function accountById(state, id) {
   return state.accounts.find(a => a.id === id) || null;
@@ -67,6 +80,12 @@ export function validateTransfer(state, req, today) {
   }
   if (!errors.toId && !errors.amountCents && to.kind === 'credit' && req.amountCents > -balance(state, to.id)) {
     errors.amountCents = 'That is more than the card balance.';
+  }
+  if (!errors.fromId && !errors.amountCents && !errors.day) {
+    const left = transferLimitLeft(state, from.id, req.day);
+    if (req.amountCents > left) {
+      errors.amountCents = `That is more than the ${formatMoney(DAILY_TRANSFER_LIMIT_CENTS)} daily transfer limit. ${formatMoney(left)} is left for this day.`;
+    }
   }
   return errors;
 }
