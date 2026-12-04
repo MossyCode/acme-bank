@@ -1,6 +1,7 @@
 // The cash chart: one solid mass for 90 days of cash, drawn at the box's real pixel size.
-import { parseDay } from './dates.js';
-import { formatDollars } from './money.js';
+import { parseDay, formatDay } from './dates.js';
+import { formatDollars, formatMoney } from './money.js';
+import { cashPointAt } from './insights.js';
 
 const observers = new WeakMap();
 
@@ -10,7 +11,8 @@ function niceStep(range) {
   return [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw) || raw;
 }
 
-export function drawCash(box, series) {
+export function drawCash(box, series, today) {
+  let plot = null;
   const draw = () => {
     const W = box.clientWidth, H = box.clientHeight;
     if (!W || !H || !series.length) return;
@@ -45,8 +47,41 @@ export function drawCash(box, series) {
       ${months}
       <circle cx="${lx}" cy="${ly}" r="5" fill="var(--mint)" stroke="var(--mass)" stroke-width="3"/>
       <text x="${lx - 10}" y="${Math.max(ly - 12, 14)}" text-anchor="end" font-weight="600">Today</text>
-    </svg>`;
+      <g class="cash-hover" visibility="hidden">
+        <line x1="0" x2="0" y1="${top}" y2="${H - bottom}" stroke="var(--mass)" stroke-opacity=".5"/>
+        <circle cx="0" cy="0" r="4.5" fill="var(--mint)" stroke="var(--mass)" stroke-width="2.5"/>
+      </g>
+    </svg><div class="cash-tip" data-testid="cash-tip" hidden><span class="cash-tip-day"></span> · <b class="cash-tip-amt"></b></div>`;
+    plot = { W, right, x, y };
   };
+  const hide = () => {
+    box.querySelector('.cash-hover')?.setAttribute('visibility', 'hidden');
+    const tip = box.querySelector('.cash-tip');
+    if (tip) tip.hidden = true;
+  };
+  const move = e => {
+    const g = box.querySelector('.cash-hover'), tip = box.querySelector('.cash-tip');
+    if (!plot || !g || !tip) return;
+    const rect = box.getBoundingClientRect();
+    const p = cashPointAt(series, (e.clientX - rect.left) / (plot.W - plot.right));
+    if (!p) return hide();
+    const mx = plot.x(p.index), my = plot.y(p.cents);
+    const [ln, dot] = g.children;
+    ln.setAttribute('x1', mx); ln.setAttribute('x2', mx);
+    dot.setAttribute('cx', mx); dot.setAttribute('cy', my);
+    g.setAttribute('visibility', 'visible');
+    tip.querySelector('.cash-tip-day').textContent = today ? formatDay(p.day, today) : p.day;
+    tip.querySelector('.cash-tip-amt').textContent = formatMoney(p.cents);
+    tip.hidden = false;
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let left = mx + 12;
+    if (left + tw > plot.W - 4) left = mx - 12 - tw;
+    left = Math.max(4, Math.min(left, plot.W - tw - 4));
+    tip.style.left = `${left}px`;
+    tip.style.top = `${Math.max(4, Math.min(my - th - 10, box.clientHeight - th - 4))}px`;
+  };
+  box.addEventListener('pointermove', move);
+  box.addEventListener('pointerleave', hide);
   observers.get(box)?.disconnect();
   const ro = new ResizeObserver(draw);
   ro.observe(box);

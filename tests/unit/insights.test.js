@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeSample } from '../../src/sample.js';
 import { totalCash, balance } from '../../src/ledger.js';
-import { spendingByCategory, monthSummary, cashHistory, activity, filterRows } from '../../src/insights.js';
+import { spendingByCategory, monthSummary, cashHistory, cashPointAt, activity, filterRows } from '../../src/insights.js';
 
 const today = '2026-12-03';
 const s = makeSample(today);
@@ -46,4 +46,28 @@ test('search matches words, categories and exact amounts', () => {
   const rent = filterRows(rows, { query: '2,350' });
   assert.ok(rent.length >= 3 && rent.every(r => r.description === 'Ridgeway Apartments'));
   assert.ok(filterRows(rows, { from: '2026-11-01', to: '2026-11-30' }).every(r => r.day.startsWith('2026-11')));
+});
+
+test('cashPointAt maps the chart edges to the first day and today', () => {
+  const series = cashHistory(s, today, 90);
+  assert.deepEqual(cashPointAt(series, 0), { index: 0, ...series[0] });
+  assert.deepEqual(cashPointAt(series, 1), { index: 89, ...series[89] });
+  assert.equal(cashPointAt(series, 1).day, today);
+});
+
+test('cashPointAt rounds to the nearest whole day', () => {
+  const series = cashHistory(s, today, 90);
+  assert.equal(cashPointAt(series, 0.5).index, 45); // 44.5 rounds up
+  assert.equal(cashPointAt(series, 0.25).index, 22); // 22.25
+  assert.equal(cashPointAt(series, 0.8).index, 71); // 71.2
+  assert.ok(Number.isInteger(cashPointAt(series, 0.3333).cents));
+});
+
+test('cashPointAt clamps out-of-range fractions and handles an empty series', () => {
+  const series = cashHistory(s, today, 90);
+  assert.equal(cashPointAt(series, -0.4).index, 0);
+  assert.equal(cashPointAt(series, 1.7).index, 89);
+  assert.equal(cashPointAt(series, NaN).index, 0);
+  assert.equal(cashPointAt([], 0.5), null);
+  assert.equal(cashPointAt([{ day: today, cents: 5 }], 0.9).index, 0);
 });

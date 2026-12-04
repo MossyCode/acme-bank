@@ -63,7 +63,7 @@ export function start(root = document) {
     if (ui.route === 'overview') {
       ui.cashHistory = cashHistory(state, today, 90);
       main.innerHTML = viewOverview(state, ui, today, new Date().getHours());
-      drawCash(root.getElementById('cash-fig'), ui.cashHistory);
+      drawCash(root.getElementById('cash-fig'), ui.cashHistory, today);
     } else if (ui.route === 'activity') main.innerHTML = viewActivity(state, ui, today);
     else if (ui.route === 'transfer') main.innerHTML = viewTransfer(state, ui, today);
     else if (ui.route === 'pay') main.innerHTML = viewPay(state, ui, today);

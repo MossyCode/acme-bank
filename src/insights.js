@@ -55,6 +55,14 @@ export function cashHistory(state, today, days = 90) {
   return out;
 }
 
+// The day of a cash series nearest a horizontal fraction (0 = first day, 1 = last) of the chart.
+export function cashPointAt(series, fraction) {
+  if (!series || !series.length) return null;
+  const f = Number.isFinite(fraction) ? Math.min(1, Math.max(0, fraction)) : 0;
+  const index = Math.round(f * (series.length - 1));
+  return { index, day: series[index].day, cents: series[index].cents };
+}
+
 // Transactions for one account (or all), newest first, with the posted running balance on each row.
 export function activity(state, accountId) {
   const rows = state.transactions
