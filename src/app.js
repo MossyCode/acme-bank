@@ -3,7 +3,7 @@ import { localDay } from './dates.js';
 import { parseAmount } from './money.js';
 import { transfer, payBill, runScheduled, cancelScheduled, addPayee, applyForLoan, acceptLoanOffer, payLoan, loanById } from './ledger.js';
 import { cashHistory, amortizationSchedule } from './insights.js';
-import { makeSample } from './sample.js';
+import { restoreDemo } from './sample.js';
 import { drawCash, drawLoan } from './chart.js';
 import { viewOverview, viewAccount, viewActivity, viewTransfer, viewPay, viewLoans, viewLoanApply } from './views.js';
 
@@ -38,8 +38,8 @@ function parseLoanAmount(text) {
 export function start(root = document) {
   const today = localDay();
   const saved = loadSaved();
-  // Untouched sample data is rebuilt each day so its dates stay current; your own changes are kept.
-  let state = saved && saved.version === 1 && (saved.touched || saved.builtOn === today) ? saved : { ...makeSample(today), builtOn: today };
+  // Data saved by an older sample is replaced; untouched data is rebuilt each day; your own changes are kept.
+  let state = restoreDemo(saved, today);
   state = { ...state, loans: state.loans || [], applications: state.applications || [] };
   state = runScheduled(state, today);
   save(state);
@@ -267,7 +267,7 @@ export function start(root = document) {
     else if (act === 'cancel-no') { ui.confirmCancel = null; render(); }
     else if (act === 'cancel-yes') { commit(cancelScheduled(state, id)); ui.confirmCancel = null; render(); toast('Cancelled. Nothing will be sent.'); }
     else if (act === 'reset') {
-      state = { ...makeSample(today), builtOn: today };
+      state = restoreDemo(null, today);
       save(state);
       Object.assign(ui, freshForms(today), { openTx: null, confirmCancel: null, newPayee: null, loanId: null, loanHistoryAll: false });
       render();

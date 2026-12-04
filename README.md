@@ -23,7 +23,8 @@ What it does today:
   customer has a 2023 mortgage in place of rent.
 
 Changes are saved in the browser (localStorage). "Reset the demo" in the
-footer restores the sample data.
+footer restores the sample data. Data saved by an older version of the sample
+is replaced automatically.
 
 ## Run it
 

@@ -122,3 +122,42 @@ export function makeSample(today) {
     accounts, payees, scheduled, transactions: tx, loans: [mortgage], applications: [], seq: 2000,
   };
 }
+
+// ---- Which demo data a visitor sees on load ----
+// The sample fingerprint is a hash of what the sample builder produces on fixed reference days, so any
+// change to the sample's content or shape changes it on its own (no version to bump by hand), while the
+// day the app is opened never does. Two days in different months and on different weekdays, both after
+// the mortgage's first payment.
+const FINGERPRINT_DAYS = ['2026-01-15', '2026-06-30'];
+const fingerprintCache = new Map();
+
+// Two 32-bit FNV-1a passes with different seeds -> 16 hex characters. Same result in Node and the browser.
+function fnv1a64(text) {
+  let a = 0x811c9dc5;
+  let b = 0x811c9dc5 ^ 0x9e3779b9;
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193);
+    b = Math.imul(b ^ c, 0x01000193);
+  }
+  return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');
+}
+
+export function sampleFingerprint(build = makeSample) {
+  if (!fingerprintCache.has(build)) {
+    fingerprintCache.set(build, fnv1a64(FINGERPRINT_DAYS.map(d => JSON.stringify(build(d))).join('|')));
+  }
+  return fingerprintCache.get(build);
+}
+
+// Saved data is kept only when it belongs to the current sample (same fingerprint) and is either the
+// person's own work (touched) or was built today; everything else gets today's fresh sample.
+// The sample's `version` field is never read here.
+export function restoreDemo(saved, today, build = makeSample) {
+  const fingerprint = sampleFingerprint(build);
+  const fresh = () => ({ ...build(today), builtOn: today, fingerprint });
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return fresh();
+  if (saved.fingerprint !== fingerprint) return fresh();
+  if (saved.touched || saved.builtOn === today) return saved;
+  return fresh();
+}
